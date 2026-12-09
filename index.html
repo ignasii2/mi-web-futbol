@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jornada · Estadísticas de fútbol</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
+<style>
+:root{--bg:#f3f5ef;--surf:#fff;--ink:#14213d;--mute:#5d6678;--line:#dde2d6;--grass:#2f7d4f;--card:#f2c230;--red:#c8362e;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#101a16;--surf:#18251f;--ink:#eef2ea;--mute:#9db0a4;--line:#2a3b32;--grass:#4cb677;--on:#10201a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Archivo,system-ui,sans-serif;line-height:1.45}
+.wrap{max-width:860px;margin:0 auto;padding:16px}
+h1{margin:8px 0 12px;font-size:2rem;font-weight:800;letter-spacing:-.03em}
+h1 span{background:var(--card);color:#14213d;padding:0 .3em;border-radius:3px}
+h2{font-size:1.15rem;margin:32px 0 4px;font-weight:800}
+.sub{color:var(--mute);margin:0 0 12px;font-size:.9rem}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--surf);color:var(--ink);padding:7px 14px;border-radius:999px}
+button[aria-pressed="true"]{background:var(--grass);border-color:var(--grass);color:var(--on);font-weight:600}
+button:focus-visible{outline:3px solid var(--card);outline-offset:2px}
+.m{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;background:var(--surf);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:8px}
+.st{font-size:.8rem;color:var(--mute)}.st.live{color:var(--red);font-weight:800}
+.t{display:flex;align-items:center;gap:8px;font-weight:600}
+.t img,td img{width:20px;height:20px;object-fit:contain}
+.x{color:var(--mute);font-size:.8rem;margin-top:4px}
+.sc{font-size:1.3rem;font-weight:800;min-width:40px;text-align:right}
+.pb{display:flex;height:6px;border-radius:3px;overflow:hidden;margin-top:8px}.pb i{display:block;height:100%}
+.tw{overflow-x:auto;background:var(--surf);border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:nth-child(2),td:nth-child(2){text-align:left;width:100%}
+td:nth-child(2) span{display:inline-flex;align-items:center;gap:8px}
+th{color:var(--mute);font-weight:600}tr:last-child td{border:0}
+.rk{display:grid;grid-template-columns:28px 1fr auto;gap:10px;padding:10px 12px;background:var(--surf);border:1px solid var(--line);border-radius:8px;margin-bottom:6px;align-items:center}
+.rk b{font-size:1.2rem}.empty{padding:24px;text-align:center;color:var(--mute)}
+footer{color:var(--mute);font-size:.8rem;margin:40px 0 16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Jorna<span>da</span></h1>
+<div class="row" id="leagues" role="group" aria-label="Liga"></div>
+<div class="row" id="days" role="group" aria-label="Día"></div>
+<div class="row" id="filters" role="group" aria-label="Estado"></div>
+<div id="matches"></div>
+
+<h2>Partidos por valores medios</h2>
+<p class="sub">Ranking de los partidos de ayer, hoy y mañana según la estimación del modelo.</p>
+<div class="row" id="metrics" role="group" aria-label="Métrica"></div>
+<div class="row" id="order" role="group" aria-label="Orden"></div>
+<div id="rank"></div>
+
+<h2>Clasificación</h2>
+<div class="tw"><table id="table"></table></div>
+
+<footer>Datos: football-data.org (marcadores con retraso). Las probabilidades salen de un modelo de Poisson simple basado en los goles a favor y en contra de cada equipo: son estadísticas orientativas, no garantías ni consejos de apuesta. Solo mayores de 18 años; juega con responsabilidad.</footer>
+</div>
+
+<script>
+const LG=[["PD","LaLiga"],["PL","Premier League"],["SA","Serie A"],["BL1","Bundesliga"],["FL1","Ligue 1"]];
+const st={lg:"PD",day:0,filter:"todos",metric:"goles",order:"desc"};
+let D=null;
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const FACT=[1,1,2,6,24,120,720,5040,40320];
+const pois=(l,k)=>Math.exp(-l)*Math.pow(l,k)/FACT[k];
+function probs(lh,la){let w=0,d=0,l=0,o=0,b=0;for(let i=0;i<=8;i++)for(let j=0;j<=8;j++){const p=pois(lh,i)*pois(la,j);if(i>j)w+=p;else if(i==j)d+=p;else l+=p;if(i+j>2)o+=p;if(i>0&&j>0)b+=p}const t=w+d+l;return{p1:w/t*100,px:d/t*100,p2:l/t*100,over:o*100,btts:b*100}}
+const dayKey=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString("en-CA")};
+const status=s=>["IN_PLAY","PAUSED","LIVE"].includes(s)?"en vivo":s=="FINISHED"?"finalizado":["SCHEDULED","TIMED"].includes(s)?"próximo":"otro";
+const crest=t=>t.c?`<img src="${esc(t.c)}" alt="" loading="lazy">`:"";
+
+function enrich(){
+  const T={};D.table.forEach(r=>T[r.id]=r);
+  const pj=D.table.reduce((a,r)=>a+r.pj,0),gf=D.table.reduce((a,r)=>a+r.gf,0);
+  const avg=(pj?gf/pj:0)||1.3;
+  const att=t=>t&&t.pj?t.gf/t.pj:avg,def=t=>t&&t.pj?t.ga/t.pj:avg;
+  D.matches.forEach(m=>{
+    const h=T[m.h.id],a=T[m.a.id];
+    const lh=Math.max(.2,(att(h)+def(a))/2*1.1),la=Math.max(.2,(att(a)+def(h))/2*.9);
+    m.pr=probs(lh,la);m.s=status(m.status);m.k=new Date(m.date).toLocaleDateString("en-CA");
+    m.time=new Date(m.date).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
+    m.e={goles:lh+la,"más de 2,5":m.pr.over,"ambos marcan":m.pr.btts};
+  });
+  D.matches.sort((a,b)=>a.date<b.date?-1:1);
+}
+
+function seg(id,opts,key,labels){
+  const el=document.getElementById(id);
+  el.innerHTML=opts.map((o,i)=>`<button data-v="${o}" aria-pressed="${st[key]==o}">${labels[i]}</button>`).join("");
+  el.onclick=e=>{const b=e.target.closest("button");if(!b)return;st[key]=isNaN(b.dataset.v)?b.dataset.v:+b.dataset.v;key=="lg"?load():render()};
+}
+
+function render(){
+  seg("leagues",LG.map(l=>l[0]),"lg",LG.map(l=>l[1]));
+  seg("days",[-1,0,1],"day",["Ayer","Hoy","Mañana"]);
+  seg("filters",["todos","en vivo","finalizado","próximo"],"filter",["Todos","En vivo","Finalizados","Próximos"]);
+  seg("metrics",["goles","más de 2,5","ambos marcan"],"metric",["Goles esperados","Más de 2,5 goles","Ambos marcan"]);
+  seg("order",["desc","asc"],"order",["Más altos","Más bajos"]);
+  if(!D)return;
+  const k=dayKey(st.day);
+  const list=D.matches.filter(m=>m.k==k&&(st.filter=="todos"||m.s==st.filter));
+  document.getElementById("matches").innerHTML=list.length?list.map(m=>`
+    <div class="m"><div class="st ${m.s=="en vivo"?"live":""}">${m.s=="en vivo"?"En vivo":m.s=="finalizado"?"Final":m.status=="POSTPONED"?"Aplazado":m.time}</div>
+    <div><div class="t">${crest(m.h)}<span>${esc(m.h.n)}</span></div><div class="t">${crest(m.a)}<span>${esc(m.a.n)}</span></div>
+    <div class="pb" title="Probabilidad 1X2"><i style="width:${m.pr.p1}%;background:var(--grass)"></i><i style="width:${m.pr.px}%;background:var(--line)"></i><i style="width:${m.pr.p2}%;background:var(--card)"></i></div>
+    <div class="x">1: ${m.pr.p1.toFixed(0)}% | X: ${m.pr.px.toFixed(0)}% | 2: ${m.pr.p2.toFixed(0)}% | Más de 2,5: ${m.pr.over.toFixed(0)}% | Ambos marcan: ${m.pr.btts.toFixed(0)}%</div></div>
+    <div class="sc">${m.sc.h==null?"–":m.sc.h+"<br>"+m.sc.a}</div></div>`).join(""):'<div class="empty">No hay partidos de esta liga con este filtro y día.</div>';
+
+  const keys=[dayKey(-1),dayKey(0),dayKey(1)],dn={};keys.forEach((x,i)=>dn[x]=["Ayer","Hoy","Mañana"][i]);
+  const all=D.matches.filter(m=>keys.includes(m.k)).sort((a,b)=>st.order=="desc"?b.e[st.metric]-a.e[st.metric]:a.e[st.metric]-b.e[st.metric]).slice(0,6);
+  document.getElementById("rank").innerHTML=all.length?all.map((m,i)=>`<div class="rk"><b>${i+1}</b><div>${esc(m.h.n)} – ${esc(m.a.n)}<div class="x">${dn[m.k]}, ${m.time}</div></div><b>${m.e[st.metric].toFixed(1)}${st.metric=="goles"?"":"%"}</b></div>`).join(""):'<div class="empty">No hay partidos en estos tres días.</div>';
+
+  document.getElementById("table").innerHTML="<tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>E</th><th>P</th><th>GF</th><th>GC</th><th>Pts</th></tr>"+
+    D.table.map(r=>`<tr><td>${r.pos}</td><td><span>${crest(r)}${esc(r.n)}</span></td><td>${r.pj}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}</td><td>${r.ga}</td><td><b>${r.pts}</b></td></tr>`).join("");
+}
+
+async function load(){
+  D=null;render();
+  document.getElementById("matches").innerHTML='<div class="empty">Cargando datos...</div>';
+  try{
+    const r=await fetch("/.netlify/functions/football?comp="+st.lg);
+    if(!r.ok)throw new Error(r.status);
+    D=await r.json();enrich();render();
+  }catch(e){
+    document.getElementById("matches").innerHTML='<div class="empty">No se han podido cargar los datos. Comprueba que la variable FOOTBALL_DATA_KEY está configurada en Netlify y que la web está publicada desde GitHub.</div>';
+  }
+}
+load();
+</script>
+</body>
+</html>
